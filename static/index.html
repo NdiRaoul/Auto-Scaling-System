@@ -1,0 +1,1191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>Auto Scaling System</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+      /* ── tokens ── */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --border: #21262d;
+        --blue: #1f6feb;
+        --blue-lt: #388bfd;
+        --green: #3fb950;
+        --yellow: #d29922;
+        --red: #f85149;
+        --text: #e6edf3;
+        --muted: #7d8590;
+        --r: 8px;
+        --sw: 230px; /* sidebar width  */
+        --hh: 58px; /* header height  */
+      }
+      html {
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, sans-serif;
+        font-size: 14px;
+      }
+
+      /* ── header ── */
+      header {
+        height: var(--hh);
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 0 24px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        z-index: 10;
+      }
+      .logo {
+        font-size: 24px;
+      }
+      .hdr-title h1 {
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      .hdr-title p {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .hdr-right {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .badge {
+        padding: 3px 11px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .badge.healthy {
+        background: #152a1e;
+        color: var(--green);
+        border: 1px solid #2a5c3a;
+      }
+      .badge.degraded {
+        background: #2d1515;
+        color: var(--red);
+        border: 1px solid #5c2a2a;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .dot.on {
+        background: var(--green);
+        box-shadow: 0 0 6px var(--green);
+      }
+
+      /* ── layout shell ── */
+      .shell {
+        flex: 1;        /* fill remaining vertical space below header */
+        min-height: 0;  /* CRITICAL: allows flex child to shrink       */
+        display: flex;  /* row direction: sidebar left, main right     */
+        overflow: hidden;
+      }
+
+      /* ── sidebar ── */
+      .sidebar {
+        width: var(--sw);
+        flex-shrink: 0;
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        padding: 12px 0 24px;
+      }
+      .nav-sect {
+        padding: 14px 18px 4px;
+        font-size: 10px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.7px;
+        user-select: none;
+      }
+      .sidebar a {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 9px 18px;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 500;
+        border-left: 3px solid transparent;
+        transition: all 0.12s;
+        cursor: pointer;
+      }
+      .sidebar a:hover {
+        color: var(--text);
+        background: rgba(56, 139, 253, 0.08);
+      }
+      .sidebar a.active {
+        color: var(--text);
+        background: rgba(31, 111, 235, 0.15);
+        border-left-color: var(--blue-lt);
+      }
+      .nav-ico {
+        font-size: 15px;
+        width: 18px;
+        text-align: center;
+        flex-shrink: 0;
+      }
+      .nav-pip {
+        margin-left: auto;
+        background: #3b1a1a;
+        color: var(--red);
+        border-radius: 10px;
+        padding: 1px 7px;
+        font-size: 10px;
+        display: none;
+      }
+
+      /* ── main scrollable area ── */
+      .main {
+        flex: 1;         /* fill remaining width to the right of sidebar */
+        min-width: 0;    /* CRITICAL: prevents flex overflow              */
+        overflow-y: auto;
+        padding: 26px 28px;
+      }
+      .page {
+        display: none;
+      }
+      .page.active {
+        display: block;
+      }
+      .page-title {
+        font-size: 20px;
+        font-weight: 700;
+        margin-bottom: 22px;
+      }
+
+      /* ── stat cards ── */
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 14px;
+        margin-bottom: 22px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        padding: 18px;
+      }
+      .clbl {
+        font-size: 10px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+      }
+      .cval {
+        font-size: 28px;
+        font-weight: 700;
+        margin: 6px 0 3px;
+      }
+      .csub {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .cval.blue {
+        color: var(--blue-lt);
+      }
+      .cval.green {
+        color: var(--green);
+      }
+      .cval.yellow {
+        color: var(--yellow);
+      }
+      .cval.red {
+        color: var(--red);
+      }
+
+      /* ── gauge bar ── */
+      .gbar {
+        margin-top: 6px;
+        height: 5px;
+        border-radius: 3px;
+        background: #21262d;
+        overflow: hidden;
+      }
+      .gfill {
+        height: 100%;
+        border-radius: 3px;
+        transition:
+          width 0.4s,
+          background 0.4s;
+      }
+
+      /* ── workflow ── */
+      .workflow {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 22px;
+        flex-wrap: wrap;
+      }
+      .step {
+        flex: 1;
+        min-width: 95px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        padding: 12px;
+        text-align: center;
+      }
+      .step-n {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--blue);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 6px;
+      }
+      .step-name {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .step-desc {
+        font-size: 10px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .step.on .step-n {
+        background: var(--green);
+        animation: pulse 1.2s infinite;
+      }
+      .wfarrow {
+        color: var(--muted);
+        font-size: 16px;
+        flex-shrink: 0;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.4;
+        }
+      }
+
+      /* ── 2-col chart grid ── */
+      .cgrid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        margin-bottom: 22px;
+      }
+      .cpanel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        padding: 16px;
+      }
+      .cpanel h3 {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+        margin-bottom: 10px;
+      }
+      .cpanel canvas {
+        max-height: 175px;
+      }
+
+      /* ── panel / table ── */
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        margin-bottom: 18px;
+        overflow: hidden;
+      }
+      .ph {
+        padding: 13px 18px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .ph h3 {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .ph small {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th {
+        padding: 9px 16px;
+        text-align: left;
+        font-size: 10px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border-bottom: 1px solid var(--border);
+      }
+      td {
+        padding: 10px 16px;
+        font-size: 13px;
+        border-bottom: 1px solid rgba(33, 38, 45, 0.6);
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      tr:hover td {
+        background: rgba(255, 255, 255, 0.02);
+      }
+
+      /* ── tags ── */
+      .tag {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .tag.running {
+        background: #152a1e;
+        color: var(--green);
+      }
+      .tag.healthy {
+        background: #152a1e;
+        color: var(--green);
+      }
+      .tag.pending {
+        background: #2a2514;
+        color: var(--yellow);
+      }
+      .tag.stopping {
+        background: #2a2514;
+        color: var(--yellow);
+      }
+      .tag.unhealthy {
+        background: #2d1515;
+        color: var(--red);
+      }
+      .tag.terminated {
+        background: #1e2228;
+        color: var(--muted);
+      }
+      .tag.unknown {
+        background: #1e2228;
+        color: var(--muted);
+      }
+      .tag.warning {
+        background: #2a2514;
+        color: var(--yellow);
+      }
+      .tag.critical {
+        background: #2d1515;
+        color: var(--red);
+      }
+      .tag.scale_out {
+        background: #0f1f2e;
+        color: var(--blue-lt);
+      }
+      .tag.scale_in {
+        background: #112214;
+        color: #56d364;
+      }
+      .tag.no_action {
+        background: #1e2228;
+        color: var(--muted);
+      }
+
+      /* ── buttons / inputs ── */
+      button {
+        padding: 8px 17px;
+        border-radius: var(--r);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 500;
+        transition: all 0.12s;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      button:hover {
+        background: #1e2530;
+        border-color: var(--blue);
+      }
+      button.primary {
+        background: var(--blue);
+        border-color: var(--blue);
+        color: #fff;
+      }
+      button.primary:hover {
+        background: var(--blue-lt);
+      }
+      select,
+      input[type="number"] {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        padding: 7px 11px;
+        font-size: 13px;
+      }
+
+      /* ── simulate page ── */
+      .simgrid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+      }
+      .simbody {
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .simbody p {
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      .simrow {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      /* ── metrics snapshot ── */
+      .snap {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        padding: 16px;
+      }
+      .snapcard {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        padding: 14px;
+      }
+      .snapcard .sl {
+        font-size: 10px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+      .snapcard .sv {
+        font-size: 22px;
+        font-weight: 700;
+        margin-top: 6px;
+      }
+
+      /* ── policy info ── */
+      .pinfo {
+        padding: 14px 18px;
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.8;
+      }
+      .pinfo strong {
+        color: var(--text);
+      }
+
+      /* ── toast ── */
+      #toast {
+        position: fixed;
+        bottom: 22px;
+        right: 22px;
+        background: #1c2433;
+        border: 1px solid var(--border);
+        border-radius: var(--r);
+        padding: 12px 20px;
+        font-size: 13px;
+        max-width: 330px;
+        transform: translateY(70px);
+        opacity: 0;
+        transition: all 0.28s;
+        z-index: 9999;
+      }
+      #toast.show {
+        transform: translateY(0);
+        opacity: 1;
+      }
+      #toast.ok {
+        border-color: var(--green);
+      }
+      #toast.err {
+        border-color: var(--red);
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ══════ HEADER ══════ -->
+    <header>
+      <span class="logo">⚙️</span>
+      <div class="hdr-title">
+        <h1>Auto Scaling System</h1>
+        <p>Right Resources. Right Time. Right Cost.</p>
+      </div>
+      <div class="hdr-right">
+        <span id="healthBadge" class="badge healthy">● HEALTHY</span>
+        <span id="connDot" class="dot" title="WebSocket"></span>
+      </div>
+    </header>
+
+    <!-- ══════ SHELL: sidebar + main side-by-side ══════ -->
+    <div class="shell">
+      <!-- LEFT: sidebar navigation -->
+      <aside class="sidebar">
+        <span class="nav-sect">Overview</span>
+        <a class="active" onclick="nav('dashboard', this)"
+          ><span class="nav-ico">📊</span>Dashboard</a
+        >
+        <a onclick="nav('instances', this)"
+          ><span class="nav-ico">🖥️</span>Instances</a
+        >
+
+        <span class="nav-sect">Scaling</span>
+        <a onclick="nav('events', this)"
+          ><span class="nav-ico">📋</span>Events</a
+        >
+        <a onclick="nav('policies', this)"
+          ><span class="nav-ico">⚖️</span>Policies</a
+        >
+
+        <span class="nav-sect">Monitoring</span>
+        <a onclick="nav('alerts', this)">
+          <span class="nav-ico">🔔</span>Alerts
+          <span id="alertPip" class="nav-pip">0</span>
+        </a>
+        <a onclick="nav('metrics', this)"
+          ><span class="nav-ico">📈</span>Metrics</a
+        >
+
+        <span class="nav-sect">Controls</span>
+        <a onclick="nav('simulate', this)"
+          ><span class="nav-ico">🧪</span>Simulate</a
+        >
+        <a href="/api/docs" target="_blank"
+          ><span class="nav-ico">📖</span>API Docs</a
+        >
+      </aside>
+
+      <!-- RIGHT: scrollable content area -->
+      <div class="main">
+    <!-- ══════════════════════════════════════════
+         PAGE: DASHBOARD
+    ══════════════════════════════════════════ -->
+    <div id="page-dashboard" class="page active">
+      <div class="page-title">Dashboard</div>
+
+      <!-- 5-step workflow -->
+      <div class="workflow">
+        <div class="step" id="step-1"><div class="step-n">1</div><div class="step-name">Monitor</div><div class="step-desc">Real-time metrics</div></div>
+        <span class="wfarrow">→</span>
+        <div class="step" id="step-2"><div class="step-n">2</div><div class="step-name">Evaluate</div><div class="step-desc">Compare to rules</div></div>
+        <span class="wfarrow">→</span>
+        <div class="step" id="step-3"><div class="step-n">3</div><div class="step-name">Decide</div><div class="step-desc">Scale out / in</div></div>
+        <span class="wfarrow">→</span>
+        <div class="step" id="step-4"><div class="step-n">4</div><div class="step-name">Execute</div><div class="step-desc">Adjust resources</div></div>
+        <span class="wfarrow">→</span>
+        <div class="step" id="step-5"><div class="step-n">5</div><div class="step-name">Optimize</div><div class="step-desc">Maintain perf.</div></div>
+      </div>
+
+      <!-- KPI cards -->
+      <div class="cards">
+        <div class="card"><div class="clbl">Running Instances</div><div class="cval blue" id="kpi-running">—</div><div class="csub" id="kpi-minmax">min — / max —</div></div>
+        <div class="card"><div class="clbl">Healthy Instances</div><div class="cval green" id="kpi-healthy">—</div><div class="csub" id="kpi-cycles">eval cycles: —</div></div>
+        <div class="card"><div class="clbl">CPU Utilization</div><div class="cval" id="kpi-cpu">—</div><div class="gbar"><div class="gfill" id="cpu-bar" style="width:0%;background:var(--green)"></div></div></div>
+        <div class="card"><div class="clbl">Memory Usage</div><div class="cval" id="kpi-mem">—</div><div class="gbar"><div class="gfill" id="mem-bar" style="width:0%;background:var(--blue-lt)"></div></div></div>
+        <div class="card"><div class="clbl">Request Rate</div><div class="cval blue" id="kpi-rps">—</div><div class="csub">requests / sec</div></div>
+        <div class="card"><div class="clbl">Response Time</div><div class="cval" id="kpi-rt">—</div><div class="csub">milliseconds</div></div>
+        <div class="card"><div class="clbl">Active Alerts</div><div class="cval red" id="kpi-alerts">0</div><div class="csub">unresolved</div></div>
+        <div class="card"><div class="clbl">Last Action</div><div class="cval" id="kpi-action" style="font-size:16px;margin-top:8px">—</div><div class="csub" id="kpi-policy">—</div></div>
+      </div>
+
+      <!-- Charts 2×2 -->
+      <div class="cgrid">
+        <div class="cpanel"><h3>CPU &amp; Memory %</h3><canvas id="chartCpuMem"></canvas></div>
+        <div class="cpanel"><h3>Request Rate (rps)</h3><canvas id="chartRps"></canvas></div>
+        <div class="cpanel"><h3>Response Time (ms)</h3><canvas id="chartRt"></canvas></div>
+        <div class="cpanel"><h3>Instance Count</h3><canvas id="chartInstances"></canvas></div>
+      </div>
+
+      <!-- Last decision -->
+      <div class="panel">
+        <div class="ph"><h3>Last Scaling Decision</h3></div>
+        <div id="lastDecision" style="padding:16px;font-size:13px;color:var(--muted)">Waiting for first evaluation cycle…</div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAGE: INSTANCES
+    ══════════════════════════════════════════ -->
+    <div id="page-instances" class="page">
+      <div class="page-title">Instances</div>
+
+      <div class="cards">
+        <div class="card"><div class="clbl">Running</div><div class="cval blue" id="inst-running">—</div><div class="csub">currently active</div></div>
+        <div class="card"><div class="clbl">Healthy</div><div class="cval green" id="inst-healthy">—</div><div class="csub">passing health checks</div></div>
+        <div class="card"><div class="clbl">Min Size</div><div class="cval" id="inst-min">—</div><div class="csub">minimum capacity</div></div>
+        <div class="card"><div class="clbl">Max Size</div><div class="cval" id="inst-max">—</div><div class="csub">maximum capacity</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph">
+          <h3>Auto Scaling Group</h3>
+          <small>live · updates every 2 s</small>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Name</th><th>Instance ID</th><th>Status</th>
+              <th>Health</th><th>CPU</th><th>Memory</th><th>Uptime</th>
+            </tr>
+          </thead>
+          <tbody id="instancesTable">
+            <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:28px">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAGE: EVENTS
+    ══════════════════════════════════════════ -->
+    <div id="page-events" class="page">
+      <div class="page-title">Scaling Events</div>
+
+      <div class="cards">
+        <div class="card"><div class="clbl">Total Events</div><div class="cval blue" id="evt-total">—</div><div class="csub">since startup</div></div>
+        <div class="card"><div class="clbl">Scale-Out</div><div class="cval green" id="evt-out">—</div><div class="csub">instances added</div></div>
+        <div class="card"><div class="clbl">Scale-In</div><div class="cval yellow" id="evt-in">—</div><div class="csub">instances removed</div></div>
+        <div class="card"><div class="clbl">Last Event</div><div class="cval" id="evt-last" style="font-size:15px;margin-top:8px">—</div><div class="csub" id="evt-last-time">—</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h3>Event History</h3></div>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Action</th><th>Before</th><th>After</th><th>Policy</th><th>Reason</th><th>Duration</th></tr>
+          </thead>
+          <tbody id="eventsTable">
+            <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:28px">No events yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAGE: POLICIES
+    ══════════════════════════════════════════ -->
+    <div id="page-policies" class="page">
+      <div class="page-title">Scaling Policies</div>
+
+      <div class="cards">
+        <div class="card"><div class="clbl">Active Policies</div><div class="cval green">3</div><div class="csub">all enabled</div></div>
+        <div class="card"><div class="clbl">CPU Target</div><div class="cval blue">60%</div><div class="csub">target tracking</div></div>
+        <div class="card"><div class="clbl">Scale-Out Trigger</div><div class="cval yellow">80%</div><div class="csub">simple scaling</div></div>
+        <div class="card"><div class="clbl">Cooldown</div><div class="cval">60s</div><div class="csub">between events</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h3>🎯 Target Tracking Scaling</h3><span class="tag running">ACTIVE</span></div>
+        <div class="pinfo">
+          Proportionally adjusts instance count to maintain a target metric value. The controller calculates the ideal number of instances needed to reach the target.<br>
+          <strong>Metric:</strong> CPU utilization &nbsp;|&nbsp; <strong>Target:</strong> 60% &nbsp;|&nbsp;
+          <strong>Scale-out cooldown:</strong> 60 s &nbsp;|&nbsp; <strong>Scale-in cooldown:</strong> 120 s &nbsp;|&nbsp; <strong>Tolerance band:</strong> ±10%
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h3>📶 Step Scaling</h3><span class="tag running">ACTIVE</span></div>
+        <table>
+          <thead><tr><th>Direction</th><th>CPU Range</th><th>Adjustment</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><span class="tag scale_out">Scale Out</span></td><td>60% – 75%</td><td>+1 instance</td><td style="color:var(--muted)">Mild pressure</td></tr>
+            <tr><td><span class="tag scale_out">Scale Out</span></td><td>75% – 90%</td><td>+2 instances</td><td style="color:var(--muted)">Moderate pressure</td></tr>
+            <tr><td><span class="tag scale_out">Scale Out</span></td><td>&gt; 90%</td><td>+4 instances</td><td style="color:var(--muted)">Critical load</td></tr>
+            <tr><td><span class="tag scale_in">Scale In</span></td><td>&lt; 30%</td><td>−2 instances</td><td style="color:var(--muted)">Very low load</td></tr>
+            <tr><td><span class="tag scale_in">Scale In</span></td><td>30% – 45%</td><td>−1 instance</td><td style="color:var(--muted)">Low load</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h3>⚡ Simple Scaling</h3><span class="tag running">ACTIVE</span></div>
+        <div class="pinfo">
+          Triggers a fixed adjustment when a threshold is crossed. Evaluated last as a fallback.<br>
+          <strong>Scale-out:</strong> CPU ≥ 80% → add 2 instances &nbsp;|&nbsp;
+          <strong>Scale-in:</strong> CPU ≤ 30% → remove 1 instance &nbsp;|&nbsp;
+          <strong>Cooldown:</strong> 90 s
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAGE: ALERTS
+    ══════════════════════════════════════════ -->
+    <div id="page-alerts" class="page">
+      <div class="page-title">Alerts</div>
+
+      <div class="cards">
+        <div class="card"><div class="clbl">Active Alerts</div><div class="cval red" id="alrt-active">0</div><div class="csub">unresolved</div></div>
+        <div class="card"><div class="clbl">Critical</div><div class="cval red" id="alrt-critical">0</div><div class="csub">critical severity</div></div>
+        <div class="card"><div class="clbl">Warnings</div><div class="cval yellow" id="alrt-warning">0</div><div class="csub">warning severity</div></div>
+        <div class="card"><div class="clbl">Resolved</div><div class="cval green" id="alrt-resolved">0</div><div class="csub">auto-resolved</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph">
+          <h3>Alert Log</h3>
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" id="resolvedToggle" checked onchange="renderAlerts()"> Show resolved
+          </label>
+        </div>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Severity</th><th>Metric</th><th>Message</th><th>Value</th><th>Threshold</th><th>Status</th></tr>
+          </thead>
+          <tbody id="alertsTable">
+            <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:28px">No alerts</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAGE: METRICS
+    ══════════════════════════════════════════ -->
+    <div id="page-metrics" class="page">
+      <div class="page-title">Metrics</div>
+
+      <div class="cards">
+        <div class="card"><div class="clbl">CPU Utilization</div><div class="cval" id="mtr-cpu">—</div><div class="gbar"><div class="gfill" id="mtr-cpu-bar" style="width:0%;background:var(--green)"></div></div></div>
+        <div class="card"><div class="clbl">Memory Usage</div><div class="cval" id="mtr-mem">—</div><div class="gbar"><div class="gfill" id="mtr-mem-bar" style="width:0%;background:var(--blue-lt)"></div></div></div>
+        <div class="card"><div class="clbl">Request Rate</div><div class="cval blue" id="mtr-rps">—</div><div class="csub">req / sec</div></div>
+        <div class="card"><div class="clbl">Response Time</div><div class="cval" id="mtr-rt">—</div><div class="csub">milliseconds</div></div>
+        <div class="card"><div class="clbl">Connections</div><div class="cval blue" id="mtr-conn">—</div><div class="csub">active</div></div>
+        <div class="card"><div class="clbl">Error Rate</div><div class="cval" id="mtr-err">—</div><div class="csub">percent</div></div>
+      </div>
+
+      <div class="cgrid" style="grid-template-columns:1fr">
+        <div class="cpanel">
+          <h3>All Metrics — last 30 samples</h3>
+          <canvas id="chartAll" style="max-height:260px"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h3>Current Snapshot</h3></div>
+        <div class="snap" id="metricsSnapshot"></div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAGE: SIMULATE
+    ══════════════════════════════════════════ -->
+    <div id="page-simulate" class="page">
+      <div class="page-title">Simulate</div>
+
+      <div class="cards">
+        <div class="card"><div class="clbl">Tools Available</div><div class="cval blue">3</div><div class="csub">spike / drop / manual</div></div>
+        <div class="card"><div class="clbl">Running Instances</div><div class="cval green" id="sim-running">—</div><div class="csub">current count</div></div>
+        <div class="card"><div class="clbl">CPU Now</div><div class="cval" id="sim-cpu">—</div><div class="csub">current utilization</div></div>
+        <div class="card"><div class="clbl">Last Decision</div><div class="cval" id="sim-action" style="font-size:15px;margin-top:8px">—</div><div class="csub" id="sim-policy">—</div></div>
+      </div>
+
+      <div class="simgrid">
+        <div class="panel">
+          <div class="ph"><h3>🚀 Traffic Spike</h3></div>
+          <div class="simbody">
+            <p>Inject a sudden surge in simulated traffic. The controller will detect high CPU/RPS and trigger a scale-out.</p>
+            <div class="simrow">
+              <label style="font-size:13px;color:var(--muted)">Multiplier (×)</label>
+              <input type="number" id="spikeMultiplier" value="3" min="1.1" max="10" step="0.5" style="width:80px">
+            </div>
+            <button class="primary" onclick="simulate(true)">⚡ Inject Spike</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="ph"><h3>📉 Traffic Drop</h3></div>
+          <div class="simbody">
+            <p>Simulate a sudden drop in traffic. The controller detects low CPU/RPS and triggers a scale-in to cut costs.</p>
+            <div class="simrow">
+              <label style="font-size:13px;color:var(--muted)">Factor</label>
+              <input type="number" id="dropFactor" value="0.2" min="0.01" max="0.9" step="0.05" style="width:80px">
+            </div>
+            <button onclick="simulate(false)">📉 Inject Drop</button>
+          </div>
+        </div>
+
+        <div class="panel" style="grid-column:1/-1">
+          <div class="ph"><h3>🔧 Manual Scaling</h3></div>
+          <div class="simbody" style="flex-direction:row;align-items:flex-end;gap:20px;flex-wrap:wrap">
+            <p style="flex:1;min-width:200px">Manually add or remove instances, bypassing metric evaluation. Takes effect immediately.</p>
+            <div class="simrow">
+              <select id="manualAction">
+                <option value="scale_out">Scale Out (add)</option>
+                <option value="scale_in">Scale In (remove)</option>
+              </select>
+              <input type="number" id="manualCount" value="1" min="1" max="10" style="width:70px">
+              <span style="font-size:13px;color:var(--muted)">instances</span>
+            </div>
+            <button class="primary" onclick="manualScale()">▶ Execute</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /.main -->
+</div><!-- /.shell -->
+
+<div id="toast"></div>
+
+<script>
+/* ── state ── */
+let S  = { status:null, metrics_history:[], events:[], alerts:[], instances:[] };
+let CH = {};
+
+/* ── navigation ── */
+function nav(id, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  if (el) el.classList.add('active');
+  if ((id === 'metrics') && CH.all) CH.all.update('none');
+}
+
+/* ── websocket ── */
+function connect() {
+  const ws = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws`);
+  ws.onopen    = () => cls('connDot','dot on');
+  ws.onclose   = () => { cls('connDot','dot'); setTimeout(connect, 3000); };
+  ws.onmessage = e  => { S = JSON.parse(e.data); render(); };
+  setInterval(() => ws.readyState===1 && ws.send('ping'), 10000);
+}
+
+/* ── master render ── */
+function render() {
+  if (!S.status) return;
+  const s = S.status, m = s.metrics, d = s.last_decision, I = s.instances;
+  const evts = S.events||[], alrts = S.alerts||[];
+
+  /* header */
+  const ok = I.healthy > 0;
+  el('healthBadge').textContent = ok ? '● HEALTHY' : '● DEGRADED';
+  cls('healthBadge', ok ? 'badge healthy' : 'badge degraded');
+
+  /* alert pip */
+  const ac = s.active_alerts||0;
+  const pip = el('alertPip');
+  pip.textContent = ac; pip.style.display = ac>0 ? 'inline' : 'none';
+
+  /* ── dashboard ── */
+  tx('kpi-running', I.running);
+  tx('kpi-minmax',  `min ${I.min} / max ${I.max}`);
+  tx('kpi-healthy', I.healthy);
+  tx('kpi-cycles',  `eval cycles: ${s.controller.cycle_count}`);
+  cv('kpi-alerts',  ac, ac>0?'red':'green');
+
+  if (m) {
+    cv('kpi-cpu', m.cpu_utilization.toFixed(1)+'%',  cpuCls(m.cpu_utilization));
+    cv('kpi-mem', m.memory_usage.toFixed(1)+'%',     memCls(m.memory_usage));
+    tx('kpi-rps', m.request_rate.toFixed(0));
+    cv('kpi-rt',  m.response_time.toFixed(0)+'ms',   m.response_time>500?'red':m.response_time>250?'yellow':'green');
+    gbar('cpu-bar', m.cpu_utilization, cpuCls(m.cpu_utilization));
+    gbar('mem-bar', m.memory_usage,    memCls(m.memory_usage));
+  }
+  if (d) {
+    cv('kpi-action', d.action.replace(/_/g,' ').toUpperCase(),
+       d.action==='scale_out'?'blue':d.action==='scale_in'?'green':'');
+    tx('kpi-policy', d.policy_type.replace(/_/g,' '));
+    el('lastDecision').innerHTML =
+      `<span class="tag ${d.action}">${d.action.replace(/_/g,' ').toUpperCase()}</span>
+       &nbsp;<strong>${d.policy_type.replace(/_/g,' ')}</strong> — ${d.reason}
+       &nbsp;<span style="color:var(--muted)">(metric=${d.current_metric_value.toFixed(1)},
+       threshold=${d.threshold_value.toFixed(1)})</span>`;
+  }
+  /* workflow highlights */
+  for (let i=1;i<=5;i++) el('step-'+i).classList.remove('on');
+  if (s.controller.cycle_count > 0) {
+    [1,2,3].forEach(i => el('step-'+i).classList.add('on'));
+    if (d && d.action !== 'no_action') [4,5].forEach(i => el('step-'+i).classList.add('on'));
+  }
+
+  /* ── instances page ── */
+  tx('inst-running', I.running); tx('inst-healthy', I.healthy);
+  tx('inst-min', I.min); tx('inst-max', I.max);
+  renderInstances();
+
+  /* ── events page ── */
+  tx('evt-total', evts.length);
+  tx('evt-out', evts.filter(e=>e.action==='scale_out').length);
+  tx('evt-in',  evts.filter(e=>e.action==='scale_in').length);
+  if (evts.length) {
+    const last = evts[evts.length-1];
+    cv('evt-last', last.action.replace(/_/g,' ').toUpperCase(),
+       last.action==='scale_out'?'blue':last.action==='scale_in'?'green':'');
+    tx('evt-last-time', new Date(last.timestamp*1000).toLocaleTimeString());
+  }
+  renderEvents();
+
+  /* ── alerts page ── */
+  const active = alrts.filter(a=>!a.resolved);
+  tx('alrt-active',   active.length);
+  tx('alrt-critical', active.filter(a=>a.severity==='critical').length);
+  tx('alrt-warning',  active.filter(a=>a.severity==='warning').length);
+  tx('alrt-resolved', alrts.filter(a=>a.resolved).length);
+  renderAlerts();
+
+  /* ── metrics page ── */
+  if (m) {
+    cv('mtr-cpu', m.cpu_utilization.toFixed(1)+'%', cpuCls(m.cpu_utilization));
+    cv('mtr-mem', m.memory_usage.toFixed(1)+'%',    memCls(m.memory_usage));
+    tx('mtr-rps', m.request_rate.toFixed(0));
+    cv('mtr-rt',  m.response_time.toFixed(0)+'ms',  m.response_time>500?'red':m.response_time>250?'yellow':'green');
+    tx('mtr-conn', m.active_connections);
+    cv('mtr-err',  m.error_rate.toFixed(2)+'%',     m.error_rate>5?'red':m.error_rate>1?'yellow':'green');
+    gbar('mtr-cpu-bar', m.cpu_utilization, cpuCls(m.cpu_utilization));
+    gbar('mtr-mem-bar', m.memory_usage,    memCls(m.memory_usage));
+    renderSnapshot(m);
+  }
+
+  /* ── simulate page ── */
+  tx('sim-running', I.running);
+  if (m) cv('sim-cpu', m.cpu_utilization.toFixed(1)+'%', cpuCls(m.cpu_utilization));
+  if (d) {
+    cv('sim-action', d.action.replace(/_/g,' ').toUpperCase(),
+       d.action==='scale_out'?'blue':d.action==='scale_in'?'green':'');
+    tx('sim-policy', d.policy_type.replace(/_/g,' '));
+  }
+
+  updateCharts(S.metrics_history, evts);
+}
+
+/* ── table renderers ── */
+function renderInstances() {
+  const tb = el('instancesTable');
+  const list = S.instances||[];
+  if (!list.length) { tb.innerHTML='<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:28px">No instances</td></tr>'; return; }
+  tb.innerHTML = list.map((inst, idx) => `
+    <tr>
+      <td style="color:var(--muted)">${idx+1}</td>
+      <td style="font-weight:600">${inst.name || 'web-server-' + (idx+1).toString().padStart(2,'0')}</td>
+      <td style="font-family:monospace;font-size:12px;color:var(--muted)">${inst.instance_id}</td>
+      <td><span class="tag ${inst.status}">${inst.status}</span></td>
+      <td><span class="tag ${inst.health}">${inst.health}</span></td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="width:55px;height:5px;background:#21262d;border-radius:3px;overflow:hidden">
+            <div style="width:${Math.min(100,inst.cpu_utilization).toFixed(0)}%;height:100%;background:${cpuHex(inst.cpu_utilization)};border-radius:3px"></div>
+          </div>
+          ${inst.cpu_utilization.toFixed(1)}%
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="width:55px;height:5px;background:#21262d;border-radius:3px;overflow:hidden">
+            <div style="width:${Math.min(100,inst.memory_usage).toFixed(0)}%;height:100%;background:#388bfd;border-radius:3px"></div>
+          </div>
+          ${inst.memory_usage.toFixed(1)}%
+        </div>
+      </td>
+      <td style="color:var(--muted)">${fmtUp(inst.uptime_seconds)}</td>
+    </tr>`).join('');
+}
+
+function renderEvents() {
+  const tb = el('eventsTable');
+  const list = S.events||[];
+  if (!list.length) { tb.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:28px">No events yet</td></tr>'; return; }
+  tb.innerHTML = [...list].reverse().map(e => `
+    <tr>
+      <td style="font-family:monospace;font-size:12px">${e.event_id}</td>
+      <td><span class="tag ${e.action}">${e.action.replace(/_/g,' ')}</span></td>
+      <td>${e.instances_before}</td>
+      <td>${e.instances_after}</td>
+      <td style="color:var(--muted);font-size:12px">${e.policy_type.replace(/_/g,' ')}</td>
+      <td style="color:var(--muted);font-size:12px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${e.reason}">${e.reason}</td>
+      <td style="color:var(--muted)">${e.duration_seconds.toFixed(2)}s</td>
+    </tr>`).join('');
+}
+
+function renderAlerts() {
+  const tb = el('alertsTable');
+  const showRes = document.getElementById('resolvedToggle')?.checked ?? true;
+  let list = S.alerts||[];
+  if (!showRes) list = list.filter(a=>!a.resolved);
+  if (!list.length) { tb.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:28px">No alerts</td></tr>'; return; }
+  tb.innerHTML = [...list].reverse().map(a => `
+    <tr>
+      <td style="font-family:monospace;font-size:12px">${a.alert_id}</td>
+      <td><span class="tag ${a.severity}">${a.severity}</span></td>
+      <td style="color:var(--muted)">${a.metric.replace(/_/g,' ')}</td>
+      <td style="font-size:12px">${a.message}</td>
+      <td>${a.value.toFixed(1)}</td>
+      <td>${a.threshold.toFixed(1)}</td>
+      <td><span class="tag ${a.resolved?'no_action':'critical'}">${a.resolved?'resolved':'active'}</span></td>
+    </tr>`).join('');
+}
+
+function renderSnapshot(m) {
+  const snap = el('metricsSnapshot'); if (!snap) return;
+  const rows = [
+    ['CPU Utilization',    m.cpu_utilization.toFixed(2)+' %'],
+    ['Memory Usage',       m.memory_usage.toFixed(2)+' %'],
+    ['Request Rate',       m.request_rate.toFixed(1)+' rps'],
+    ['Response Time',      m.response_time.toFixed(1)+' ms'],
+    ['Active Connections', m.active_connections],
+    ['Error Rate',         m.error_rate.toFixed(2)+' %'],
+  ];
+  snap.innerHTML = rows.map(([k,v]) =>
+    `<div class="snapcard"><div class="sl">${k}</div><div class="sv">${v}</div></div>`
+  ).join('');
+}
+</script>
+
+<script>
+/* ── charts ── */
+function ds(label, color, fill) {
+  return {
+    label, data: [], borderColor: color,
+    backgroundColor: fill||'transparent',
+    borderWidth: 1.5, tension: .35, pointRadius: 0, fill: !!fill
+  };
+}
+function mkChart(id, datasets, yMax) {
+  const ctx = document.getElementById(id); if (!ctx) return null;
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets },
+    options: {
+      responsive: true, maintainAspectRatio: true, animation: false,
+      plugins: { legend: { labels: { color:'#7d8590', font:{size:11}, boxWidth:12 } } },
+      scales: {
+        x: { ticks:{color:'#7d8590',maxTicksLimit:6,font:{size:10}}, grid:{color:'rgba(33,38,45,.7)'} },
+        y: { min:0, max:yMax||undefined, ticks:{color:'#7d8590',font:{size:10}}, grid:{color:'rgba(33,38,45,.7)'} }
+      }
+    }
+  });
+}
+function initCharts() {
+  CH.cpuMem    = mkChart('chartCpuMem',[ds('CPU %','#f85149','rgba(248,81,73,.07)'),ds('Mem %','#388bfd','rgba(56,139,253,.05)')],100);
+  CH.rps       = mkChart('chartRps',   [ds('RPS','#3fb950','rgba(63,185,80,.07)')]);
+  CH.rt        = mkChart('chartRt',    [ds('RT ms','#d29922','rgba(210,153,34,.07)')]);
+  CH.instances = mkChart('chartInstances',[{...ds('Instances','#388bfd','rgba(56,139,253,.1)'),stepped:'after',pointRadius:3}]);
+  CH.all       = mkChart('chartAll',   [ds('CPU %','#f85149'),ds('Mem %','#388bfd'),ds('RPS/10','#3fb950'),ds('RT/10','#d29922')],100);
+}
+function push(chart, labels, ...series) {
+  if (!chart) return;
+  chart.data.labels = labels;
+  series.forEach((d,i) => { chart.data.datasets[i].data = d; });
+  chart.update('none');
+}
+function updateCharts(hist, evts) {
+  if (!hist||!hist.length) return;
+  const lbl = hist.map(m => new Date(m.timestamp*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
+  push(CH.cpuMem, lbl, hist.map(m=>m.cpu_utilization), hist.map(m=>m.memory_usage));
+  push(CH.rps,    lbl, hist.map(m=>m.request_rate));
+  push(CH.rt,     lbl, hist.map(m=>m.response_time));
+  push(CH.all,    lbl, hist.map(m=>m.cpu_utilization), hist.map(m=>m.memory_usage),
+                       hist.map(m=>m.request_rate/10), hist.map(m=>m.response_time/10));
+  if (evts&&evts.length) {
+    const sorted = [...evts].sort((a,b)=>a.timestamp-b.timestamp);
+    push(CH.instances,
+      sorted.map(e=>new Date(e.timestamp*1000).toLocaleTimeString()),
+      sorted.map(e=>e.instances_after));
+  } else if (S.status) {
+    push(CH.instances,[new Date().toLocaleTimeString()],[S.status.instances.running]);
+  }
+}
+
+/* ── API calls ── */
+async function simulate(spike) {
+  const body = spike
+    ? {spike:true,  multiplier:parseFloat(el('spikeMultiplier').value)}
+    : {spike:false, factor:    parseFloat(el('dropFactor').value)};
+  try {
+    const r = await fetch('/api/simulate/traffic',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    toast((await r.json()).message,'ok');
+  } catch(e) { toast('Request failed: '+e.message,'err'); }
+}
+async function manualScale() {
+  const body = {
+    action: el('manualAction').value,
+    count:  parseInt(el('manualCount').value),
+    reason: 'Manual action from dashboard UI'
+  };
+  try {
+    const r = await fetch('/api/scaling/manual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d = await r.json();
+    toast(d.message||`Scaled ${body.action.replace(/_/g,' ')} × ${body.count}`,'ok');
+  } catch(e) { toast('Request failed: '+e.message,'err'); }
+}
+
+/* ── helpers ── */
+const el  = id => document.getElementById(id);
+const tx  = (id,v)    => { const e=el(id); if(e) e.textContent=v; };
+const cls = (id,c)    => { const e=el(id); if(e) e.className=c; };
+function cv(id,v,c) {
+  const e=el(id); if(!e) return;
+  e.textContent=v; e.className='cval'+(c?' '+c:'');
+}
+function gbar(id,pct,c) {
+  const e=el(id); if(!e) return;
+  e.style.width=Math.min(100,pct).toFixed(1)+'%';
+  e.style.background=c==='red'?'var(--red)':c==='yellow'?'var(--yellow)':c==='blue'?'var(--blue-lt)':'var(--green)';
+}
+const cpuCls = v => v>=85?'red':v>=70?'yellow':'green';
+const memCls = v => v>=90?'red':v>=75?'yellow':'blue';
+const cpuHex = v => v>=85?'#f85149':v>=70?'#d29922':'#3fb950';
+const fmtUp  = s => s<60?s.toFixed(0)+'s':s<3600?(s/60).toFixed(0)+'m':(s/3600).toFixed(1)+'h';
+
+let _tt;
+function toast(msg,type='ok'){
+  const e=el('toast'); e.textContent=msg; e.className='show '+type;
+  clearTimeout(_tt); _tt=setTimeout(()=>e.className='',3500);
+}
+
+/* ── boot ── */
+document.addEventListener('DOMContentLoaded',()=>{ initCharts(); connect(); });
+</script>
+</body>
+</html>

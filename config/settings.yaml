@@ -1,0 +1,21 @@
+app:
+  name: "Auto Scaling System"
+  version: "1.0.0"
+  host: "0.0.0.0"
+  port: 8000
+  debug: false
+
+monitoring:
+  interval_seconds: 10
+  history_size: 100
+  metrics_retention_minutes: 60
+
+scaling:
+  min_instances: 1
+  max_instances: 20
+  cooldown_seconds: 60
+  evaluation_periods: 2
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"

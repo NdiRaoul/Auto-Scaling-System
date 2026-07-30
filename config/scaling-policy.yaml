@@ -1,0 +1,39 @@
+policies:
+  # Target Tracking Scaling - maintains a target metric value
+  target_tracking:
+    enabled: true
+    metric: "cpu_utilization"
+    target_value: 60.0 # Target CPU% to maintain
+    scale_out_cooldown: 60 # seconds before another scale-out
+    scale_in_cooldown: 120 # seconds before another scale-in
+
+  # Step Scaling - scale in/out by steps based on metric ranges
+  step_scaling:
+    enabled: true
+    metric: "cpu_utilization"
+    scale_out_steps:
+      - lower_bound: 60
+        upper_bound: 75
+        adjustment: 1 # add 1 instance
+      - lower_bound: 75
+        upper_bound: 90
+        adjustment: 2 # add 2 instances
+      - lower_bound: 90
+        upper_bound: null
+        adjustment: 4 # add 4 instances
+    scale_in_steps:
+      - lower_bound: null
+        upper_bound: 30
+        adjustment: -2 # remove 2 instances
+      - lower_bound: 30
+        upper_bound: 45
+        adjustment: -1 # remove 1 instance
+
+  # Simple Scaling - fixed threshold based
+  simple_scaling:
+    enabled: true
+    scale_out_threshold: 80.0 # CPU% to trigger scale-out
+    scale_in_threshold: 30.0 # CPU% to trigger scale-in
+    scale_out_adjustment: 2
+    scale_in_adjustment: -1
+    cooldown_seconds: 90

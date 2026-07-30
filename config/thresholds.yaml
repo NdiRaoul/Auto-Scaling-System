@@ -1,0 +1,34 @@
+thresholds:
+  cpu_utilization:
+    warning: 70.0
+    critical: 85.0
+    scale_out: 75.0
+    scale_in: 35.0
+    unit: "percent"
+
+  memory_usage:
+    warning: 75.0
+    critical: 90.0
+    scale_out: 80.0
+    scale_in: 40.0
+    unit: "percent"
+
+  request_rate:
+    warning: 800
+    critical: 950
+    scale_out: 900 # requests per second
+    scale_in: 200
+    unit: "rps"
+
+  response_time:
+    warning: 500
+    critical: 1000
+    scale_out: 800 # milliseconds
+    scale_in: 200
+    unit: "ms"
+
+health_check:
+  healthy_threshold: 2 # consecutive checks to mark healthy
+  unhealthy_threshold: 3 # consecutive checks to mark unhealthy
+  interval_seconds: 30
+  timeout_seconds: 5
